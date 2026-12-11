@@ -1,0 +1,270 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official JSON Exporter
+    # image
+    # (prometheuscommunity/
+    # json-exporter on Docker
+    # Hub, the Prometheus
+    # Community project's own
+    # image), version-pinned to
+    # the v0.8.0 tag for amd64
+    # and arm64 (verified from
+    # the registry manifest),
+    # not latest. The image is
+    # bundled unmodified. JSON
+    # Exporter is Apache-2.0
+    # licensed, bundled
+    # dependencies under their
+    # own licences, and the
+    # JSON Exporter and
+    # Prometheus names are
+    # trademarks of their
+    # owners (see the .lang,
+    # disclosed in all 26
+    # languages). It fetches a
+    # JSON document from a URL
+    # you specify and converts
+    # fields selected by
+    # JSONPath into Prometheus
+    # metrics, in one container
+    # on this one port. There
+    # is no database: the only
+    # state is config.yml and
+    # web.yml in the TOS data
+    # folder (below).
+    image: prometheuscommunity/json-exporter:v0.8.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /data. On
+    # first start the wrapper
+    # seeds a sample
+    # config.yml (the upstream
+    # example "default" module)
+    # and a web.yml with no
+    # users into it, both mode
+    # 600, and never overwrites
+    # them afterwards (verified
+    # live). Edit config.yml in
+    # the app data folder with
+    # the NAS file manager to
+    # define your own modules,
+    # then restart the app.
+    # Privacy: anyone who can
+    # read the app data folder
+    # can read config.yml and
+    # web.yml, including any
+    # headers, credentials or
+    # password hashes you put
+    # in them; keep the folder
+    # private and back it up.
+    # Deleting the app data
+    # folder deletes the
+    # configuration (disclosed
+    # in all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # HTTP port only (7979
+    # inside the container,
+    # the exporter's own port)
+    # at <NAS>:18454: landing
+    # page at /, own metrics
+    # at /metrics and probes
+    # at /probe?module=default
+    # &target=<JSON URL>.
+    # There is NO
+    # authentication by
+    # default (see below) and
+    # the HTTP is unencrypted:
+    # anyone who can reach
+    # this port can make the
+    # exporter fetch an
+    # arbitrary URL from the
+    # NAS network, including
+    # LAN and loopback
+    # services (SSRF risk).
+    # Trusted LAN only, never
+    # expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages). This is the
+    # only published port.
+    ports:
+      - "18454:7979"
+    # Only the timezone and a
+    # loopback proxy bypass
+    # are set. No credential
+    # is packaged.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is
+    # DELIBERATE for the start
+    # wrapper only, same shape
+    # as SNMP Exporter: the
+    # wrapper must seed
+    # config.yml and web.yml
+    # into the TOS data folder
+    # (which a root-owned
+    # folder would make
+    # unwritable for the
+    # image's nobody user) and
+    # chown that folder to uid
+    # 65534, then it drops
+    # privileges with setpriv
+    # and the exporter itself
+    # runs as the
+    # unprivileged nobody user
+    # uid/gid 65534 (the
+    # official image's own
+    # user). No privileged
+    # mode, host networking or
+    # device access is needed
+    # (7979 is above the
+    # privileged port range).
+    # This root-start reason
+    # is disclosed in the
+    # .lang in all 26
+    # languages and in the
+    # submission Remarks.
+    user: "0:0"
+    # No credential is
+    # packaged and none can
+    # be generated: basic
+    # auth needs a bcrypt
+    # password hash in
+    # web.yml, but the image
+    # ships no bcrypt tool
+    # (no htpasswd, openssl
+    # or python; BusyBox
+    # mkpasswd makes only
+    # des/md5/sha256/sha512/
+    # yescrypt hashes, which
+    # the exporter rejects,
+    # verified live), so a
+    # random password cannot
+    # be created on first
+    # start, same limitation
+    # as Pushgateway. The
+    # seeded web.yml therefore
+    # has no users and the
+    # exporter runs WITHOUT
+    # authentication,
+    # disclosed strongly in
+    # all 26 languages:
+    # trusted LAN only, never
+    # expose it to the
+    # internet. An admin can
+    # add their own bcrypt
+    # hash under
+    # basic_auth_users in
+    # web.yml (example in the
+    # seeded file; verified
+    # live that a bcrypt hash
+    # then requires login).
+    # --log.level=warn keeps
+    # the loaded config.yml
+    # (which may hold headers
+    # or credentials) out of
+    # the container log: at
+    # the default info level
+    # the exporter prints the
+    # whole loaded config on
+    # startup (verified live).
+    # Third-party API
+    # disclosure: the
+    # exporter connects only
+    # to the target URL given
+    # in each /probe request
+    # (chosen by whoever
+    # calls it), sending the
+    # headers and, if a module
+    # configures a body, the
+    # POST body from
+    # config.yml, plus the NAS
+    # source IP; that is the
+    # SSRF risk above. It
+    # makes no other
+    # third-party API calls
+    # and sends no analytics
+    # or telemetry. This is
+    # disclosed in the .lang
+    # in all 26 languages.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data
+        if [ ! -f /data/config.yml ]; then
+          cat > /data/config.yml <<'EOF'
+        # JSON Exporter modules. Edit this file in the app
+        # data folder to define your own modules, then
+        # restart the app. Sample below is the upstream
+        # example "default" module. Probe it with:
+        # /probe?module=default&target=<JSON URL>
+        # Docs: https://github.com/prometheus-community/json_exporter
+        modules:
+          default:
+            metrics:
+            - name: example_global_value
+              path: '{ .counter }'
+              help: Example of a top-level global value scrape in the json
+              labels:
+                environment: beta
+                location: 'planet-{.location}'
+            - name: example_value
+              type: object
+              help: Example of sub-level value scrapes from a json
+              path: '{.values[?(@.state == "ACTIVE")]}'
+              labels:
+                environment: beta
+                id: '{.id}'
+              values:
+                active: 1
+                count: '{.count}'
+                boolean: '{.some_boolean}'
+        EOF
+          chmod 600 /data/config.yml
+        fi
+        if [ ! -f /data/web.yml ]; then
+          cat > /data/web.yml <<'EOF'
+        # Web server config (exporter-toolkit). No users are
+        # configured, so there is NO authentication: anyone
+        # who can reach the port can use /probe. Trusted LAN
+        # only. To require basic auth, add a bcrypt password
+        # hash (generate it outside the NAS, e.g. with
+        # htpasswd -nBC 10 "") like:
+        # basic_auth_users:
+        #   admin: "$2y$10$...."
+        EOF
+          chmod 600 /data/web.yml
+        fi
+        chown -R 65534:65534 /data
+        exec setpriv --reuid=65534 --regid=65534 --clear-groups /bin/json_exporter --config.file=/data/config.yml --web.config.file=/data/web.yml --web.listen-address=:7979 --log.level=warn
+    # Healthcheck sends a
+    # plain HTTP request to
+    # the landing page with
+    # BusyBox nc and requires
+    # an HTTP response line,
+    # so it passes both
+    # without authentication
+    # (200) and with basic
+    # auth enabled in web.yml
+    # (401), and fails when
+    # nothing listens.
+    # Proxy variables
+    # play no part in nc.
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "printf 'GET / HTTP/1.0\\r\\n\\r\\n' | nc -w 5 127.0.0.1 7979 | head -n 1 | grep -q '^HTTP/'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+x-app-meta:
+  web:
+    port: 18454
+    protocol: http

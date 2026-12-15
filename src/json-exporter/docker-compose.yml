@@ -100,36 +100,14 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is
-    # DELIBERATE for the start
-    # wrapper only, same shape
-    # as SNMP Exporter: the
-    # wrapper must seed
-    # config.yml and web.yml
-    # into the TOS data folder
-    # (which a root-owned
-    # folder would make
-    # unwritable for the
-    # image's nobody user) and
-    # chown that folder to uid
-    # 65534, then it drops
-    # privileges with setpriv
-    # and the exporter itself
-    # runs as the
-    # unprivileged nobody user
-    # uid/gid 65534 (the
-    # official image's own
-    # user). No privileged
-    # mode, host networking or
-    # device access is needed
-    # (7979 is above the
-    # privileged port range).
-    # This root-start reason
-    # is disclosed in the
-    # .lang in all 26
-    # languages and in the
-    # submission Remarks.
-    user: "0:0"
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # uid/gid 65534 (nobody), the official image's own user
+    # (Docker Hub image config, both arches). The TOS
+    # installer chowns the app data folder (/data) to this
+    # UID, so the wrapper no longer needs root to seed
+    # config.yml and web.yml or chown the folder; the setpriv
+    # drop is removed and the exporter is execed directly.
+    user: "65534:65534"
     # No credential is
     # packaged and none can
     # be generated: basic
@@ -242,8 +220,11 @@ services:
         EOF
           chmod 600 /data/web.yml
         fi
-        chown -R 65534:65534 /data
-        exec setpriv --reuid=65534 --regid=65534 --clear-groups /bin/json_exporter --config.file=/data/config.yml --web.config.file=/data/web.yml --web.listen-address=:7979 --log.level=warn
+        # Runs as uid 65534 already (user: above); the old chown
+        # and setpriv drop are removed. The config files are
+        # created by this user, so they are already owned by
+        # 65534.
+        exec /bin/json_exporter --config.file=/data/config.yml --web.config.file=/data/web.yml --web.listen-address=:7979 --log.level=warn
     # Healthcheck sends a
     # plain HTTP request to
     # the landing page with
